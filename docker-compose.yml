@@ -1,29 +1,22 @@
 services:
-  # ==========================================
-  # 1. THE DATABASE
-  # ==========================================
   db:
     image: mysql:8.0
     container_name: campus_db
     restart: always
     environment:
-      MYSQL_ROOT_PASSWORD: root_super_secret
-      MYSQL_DATABASE: campus404
-      MYSQL_USER: campus_dev
-      MYSQL_PASSWORD: dev_password
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change_root_password}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-campus404}
+      MYSQL_USER: ${MYSQL_USER:-campus_dev}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-change_db_password}
     volumes:
       - campus_db_data:/var/lib/mysql
-    # ── Healthcheck: wait until MySQL is truly ready ──────────
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "campus_dev", "-pdev_password"]
-      interval: 5s      # check every 5 seconds
-      timeout: 5s       # give it 5s to respond
-      retries: 10       # up to 10 retries (= 50 seconds total)
-      start_period: 20s # give MySQL 20s to boot before health checks begin
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u$$MYSQL_USER -p$$MYSQL_PASSWORD"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
 
-  # ==========================================
-  # 2. THE BACKEND
-  # ==========================================
   backend:
     build: ./server
     container_name: campus_backend
@@ -33,16 +26,15 @@ services:
       - "8000:8000"
     volumes:
       - ./server:/app
-    # ── Only start AFTER MySQL is healthy (not just "started") ─
     depends_on:
       db:
         condition: service_healthy
     environment:
-      - DATABASE_URL=mysql+pymysql://campus_dev:dev_password@db:3306/campus404
+      - DATABASE_URL=mysql+pymysql://${MYSQL_USER:-campus_dev}:${MYSQL_PASSWORD:-change_db_password}@db:3306/${MYSQL_DATABASE:-campus404}
+      - ADMIN_USERNAME=${ADMIN_USERNAME:-admin}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-change_admin_password}
+      - JUDGE0_URL=${JUDGE0_URL:-http://judge0-server:2358}
 
-  # ==========================================
-  # 3. THE FRONTEND
-  # ==========================================
   frontend:
     build: ./client
     container_name: campus_frontend
@@ -53,9 +45,6 @@ services:
       - ./client:/app
       - /app/node_modules
 
-  # ==========================================
-  # 4. THE SANDBOX (Judge0)
-  # ==========================================
   judge0-server:
     image: judge0/judge0:1.13.1
     container_name: campus_sandbox_api
@@ -69,9 +58,9 @@ services:
     environment:
       - REDIS_HOST=judge0-redis
       - POSTGRES_HOST=judge0-postgres
-      - POSTGRES_USER=judge0
-      - POSTGRES_PASSWORD=password
-      - POSTGRES_DB=judge0
+      - POSTGRES_USER=${JUDGE0_PG_USER:-judge0}
+      - POSTGRES_PASSWORD=${JUDGE0_PG_PASSWORD:-change_judge0_password}
+      - POSTGRES_DB=${JUDGE0_PG_DB:-judge0}
 
   judge0-worker:
     image: judge0/judge0:1.13.1
@@ -85,9 +74,9 @@ services:
     environment:
       - REDIS_HOST=judge0-redis
       - POSTGRES_HOST=judge0-postgres
-      - POSTGRES_USER=judge0
-      - POSTGRES_PASSWORD=password
-      - POSTGRES_DB=judge0
+      - POSTGRES_USER=${JUDGE0_PG_USER:-judge0}
+      - POSTGRES_PASSWORD=${JUDGE0_PG_PASSWORD:-change_judge0_password}
+      - POSTGRES_DB=${JUDGE0_PG_DB:-judge0}
     volumes:
       - /sys/fs/cgroup:/sys/fs/cgroup:ro
 
@@ -101,15 +90,12 @@ services:
     container_name: campus_sandbox_db
     restart: always
     environment:
-      POSTGRES_USER: judge0
-      POSTGRES_PASSWORD: password
-      POSTGRES_DB: judge0
+      POSTGRES_USER: ${JUDGE0_PG_USER:-judge0}
+      POSTGRES_PASSWORD: ${JUDGE0_PG_PASSWORD:-change_judge0_password}
+      POSTGRES_DB: ${JUDGE0_PG_DB:-judge0}
     volumes:
       - judge0_postgres_data:/var/lib/postgresql/data
 
-  # ==========================================
-  # 5. THE TRAFFIC POLICE (Nginx)
-  # ==========================================
   nginx:
     image: nginx:alpine
     container_name: campus_nginx
@@ -122,7 +108,6 @@ services:
       - frontend
       - backend
 
-# THIS MUST BE AT THE VERY BOTTOM, TOUCHING THE LEFT WALL
 volumes:
   campus_db_data:
   judge0_postgres_data:
